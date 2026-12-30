@@ -1,0 +1,82 @@
+name: Build Workspace (private)
+
+# Builds the Workspace image from apps/workspace/Dockerfile and pushes it to a
+# PRIVATE GHCR package only. This fork mirrors upstream `main` and does its own
+# fixes/releases on `dev`; every push to `dev` produces a pinned `dev-<sha>`
+# image plus a `dev-latest` convenience tag.
+#
+# RED LINE (license): the image embeds the closed-source `@univerjs-pro/*` and
+# `@univer-cli/*` packages, so it MUST NOT be published to any public registry
+# (public GHCR / Docker Hub). The target package is user-level (not connected to
+# the public fork repo) so it stays private by default. Verify with:
+#   gh api /user/packages/container/officelab-workspace --jq .visibility
+# Do not change the package visibility to public.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - dev
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: build-workspace-private-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  # User-level package (no matching repo) => private by default, never repo-linked.
+  IMAGE_NAME: ${{ github.repository_owner }}/officelab-workspace
+
+jobs:
+  build:
+    name: Build & push workspace image
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve image tags
+        id: meta
+        shell: bash
+        run: |
+          SHA="${{ github.sha }}"
+          echo "tag=dev-${SHA}" >> "$GITHUB_OUTPUT"
+          echo "short=dev-${SHA:0:7}" >> "$GITHUB_OUTPUT"
+          echo "latest=dev-latest" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push workspace image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/workspace/Dockerfile
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.tag }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.short }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.latest }}
+          cache-from: type=gha,scope=officelab-workspace-dev
+          cache-to: type=gha,mode=max,scope=officelab-workspace-dev
+
+      - name: Image digest
+        run: |
+          echo "image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.tag }}"
+          echo "digest: ${{ steps.build.outputs.digest }}"

@@ -1,0 +1,65 @@
+# officelab Workspace — self-hosted compose draft (DO-809, A段)
+#
+# Target: MYNAS 192.168.144.126, /root/projects/officelab, Docker 28.x / Compose v5.
+# Copy this file and .env.example to /root/projects/officelab/ and run:
+#   cp .env.example .env   # optional; safe defaults work out of the box
+#   docker compose up -d
+#
+# Image: private GHCR only. Pin dev-latest to a dev-<sha> tag for a fixed release
+# (see the DO-809 delivery comment for the exact digest).
+
+services:
+  workspace:
+    image: ghcr.io/dolfly/officelab-workspace:dev-latest
+    container_name: officelab-workspace
+    restart: unless-stopped
+
+    # Minimal boot needs no secrets: the environment block below provides safe
+    # defaults (SQLite + local blob + password auth). To inject secrets later
+    # (SMTP / OAuth / license), add `env_file: .env` here and fill .env from
+    # deploy/.env.example.
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "3020"
+      NODE_ENV: "production"
+
+      # Storage: default SQLite + local blob directory, both under the data volume.
+      DATABASE_PROVIDER: "sqlite"
+      DATABASE_FILE: "/app/univer-workspace/.data/univer-workspace.sqlite"
+      COLLABORATION_DATABASE_FILE: "/app/univer-workspace/.data/univer-collaboration.sqlite"
+      BLOB_STORE: "local"
+      BLOB_DIRECTORY: "/app/univer-workspace/.data/univer-workspace-blobs"
+      MAX_BLOB_BYTES: "536870912"
+
+      # Sign-in: password registration/login is the default (enabled unless set false).
+      PASSWORD_AUTH_ENABLED: "true"
+      # Cookies: false for plain-http access (e.g. http://192.168.144.126:3020);
+      # set true once fronted by HTTPS (office.n.cofire.cn). See .env.example.
+      SECURE_COOKIES: "false"
+
+      # License: built-in dev license authorizes only localhost/127.0.0.1 and
+      # expires 2027-02-03. Automatic derivative enrollment (calls univer.ai) is
+      # disabled here by default; enabling it is a licensing decision for dolfly.
+      # See .env.example for the full picture.
+      UNIVER_DERIVATIVE_LICENSE_ENABLED: "false"
+
+    volumes:
+      - officelab-data:/app/univer-workspace/.data
+
+    ports:
+      - "3020:3020"
+
+    healthcheck:
+      # node:24-bookworm-slim has no curl/wget; use Node's built-in fetch.
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:3020/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+volumes:
+  officelab-data:
