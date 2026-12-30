@@ -27,8 +27,9 @@
 
 ### 3.1 为什么 GHCR private，以及怎么保证 private
 
-- 目标包名 `ghcr.io/dolfly/officelab-workspace` 是**用户级包**（不存在同名仓库），默认可见性就是 `private`，且不会随公开 fork 仓 `dolfly/officelab` 的可见性联动。
-- 验收时用 `gh api /user/packages/container/officelab-workspace --jq .visibility` 确认是 `private`，并把结果贴进交付评论。
+- 目标包名 `ghcr.io/dolfly/officelab-workspace`（无同名仓库）按预期是**用户级包**、默认 `private`。
+- **关键坑（已踩并已修）**：流水线若用 `GITHUB_TOKEN` 登录 GHCR 推送，GitHub 会把包**自动关联到该 workflow 所在仓**（此处即公开 fork `dolfly/officelab`），并继承其 `public` 可见性——等于公开再分发闭源 Pro 包。因此登录必须改用 **PAT**（存为 repo secret `GHCR_PAT`，`write:packages` 作用域）：PAT 推送不会关联仓库，包保持用户级 `private`。
+- 验收时用 `gh api /user/packages/container/officelab-workspace --jq .visibility` 确认是 `private`、且 `.repository == null`，并把结果贴进交付评论。
 - **不**复用上游 `build-images.yml`：它写死推 `univer-acr-*.aliyuncs.com`（需要上游的 ACR 凭据），且是 `workflow_call` 可复用工作流，不适合我们的私有目标。
 
 ### 3.2 为什么暂不构建 metrics-api / mcp 镜像

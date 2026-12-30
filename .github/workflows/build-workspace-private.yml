@@ -57,7 +57,10 @@ jobs:
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          # PAT, not GITHUB_TOKEN: a GITHUB_TOKEN push auto-links the package to
+          # this public fork repo and makes it inherit public visibility. A PAT
+          # push keeps the package user-level (private by default).
+          password: ${{ secrets.GHCR_PAT }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
